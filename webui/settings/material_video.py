@@ -7,6 +7,7 @@ import streamlit as st
 from app.config import config
 from app.providers.material.registry import VIDEO_SOURCE_GROUPS
 from app.services import (
+    clipcloud,
     infistar_video,
     jalapeno_video,
     metaso_minimax,
@@ -476,11 +477,8 @@ def _change_jalapeno_model():
     })
     _set_runtime_config("app", "jalapeno_video_model", model)
     base_key = "jalapeno_video_base_url_input"
-    base = st.session_state.get(base_key, "").strip().rstrip("/")
-    if not base or any(
-        base in (prefix, prefix + path)
-        for prefix, path in jalapeno_video.MODEL_URLS.values()
-    ):
+    base = st.session_state.get(base_key, "").strip()
+    if not base or jalapeno_video.is_official_video_url(base):
         st.session_state[base_key] = default_base
         _set_runtime_config("app", "jalapeno_video_base_url", default_base)
 
@@ -523,20 +521,27 @@ def _render_jalapeno_provider_settings(*, tr):
     )
     model = (model or configured_model).strip()
     _set_runtime_config("app", "jalapeno_video_model", model)
+    # 首次打开或主动清空时显示实际使用的地址，保留非空的自定义地址。
+    base_key = "jalapeno_video_base_url_input"
+    if not st.session_state.get(base_key, "").strip():
+        st.session_state[base_key] = configured_base
     base = st.text_input(
         tr("Base Url"),
-        value=configured_base,
         help=tr("Jalapeno Cloud Video Base URL Help"),
-        key="jalapeno_video_base_url_input",
+        key=base_key,
         on_change=save_setting_from_widget,
         args=(
             "app",
             "jalapeno_video_base_url",
-            "jalapeno_video_base_url_input",
+            base_key,
             lambda value: value.strip(),
         ),
     ).strip()
     _set_runtime_config("app", "jalapeno_video_base_url", base)
+    try:
+        jalapeno_video.resolve_tasks_url(configured_model, base)
+    except jalapeno_video.JalapenoVideoError:
+        st.warning(tr("Jalapeno Cloud Video Invalid Base URL"))
     resolution = stable_selectbox(
         tr("Provider Field Resolution"),
         options=sorted(
@@ -558,11 +563,10 @@ def _render_jalapeno_provider_settings(*, tr):
     _set_runtime_config("app", "jalapeno_video_resolution", resolution)
 
 
-def _render_hiapi_provider_settings(settings, *, tr):
-    config_key = "hiapi_video_api_key"
+def _render_video_key(settings, config_key, label, *, tr):
     widget_key = f"{config_key}_input"
     key = st.text_input(
-        material_credential_label("HiAPI Video API Key", tr=tr), value=str(settings.get(config_key) or ""),
+        material_credential_label(label, tr=tr), value=str(settings.get(config_key) or ""),
         type="password", key=widget_key, on_change=save_setting_from_widget,
         args=("app", config_key, widget_key, str.strip),
     )
@@ -585,6 +589,17 @@ def _render_pixelrouter_provider_settings(settings, *, tr):
     widget_key = f"{config_key}_input"
     key = st.text_input(
         material_credential_label("Pixel Router API Key", tr=tr), value=str(settings.get(config_key) or ""),
+        type="password", key=widget_key, on_change=save_setting_from_widget,
+        args=("app", config_key, widget_key, str.strip),
+    )
+    _set_runtime_config("app", config_key, key.strip())
+
+
+def _render_martllm_provider_settings(settings, *, tr):
+    config_key = "martllm_api_key"
+    widget_key = f"{config_key}_input"
+    key = st.text_input(
+        material_credential_label("MartLLM API Key", tr=tr), value=str(settings.get(config_key) or ""),
         type="password", key=widget_key, on_change=save_setting_from_widget,
         args=("app", config_key, widget_key, str.strip),
     )
@@ -618,6 +633,41 @@ def _render_modelflare_provider_settings(*, tr):
             **options,
         )
         _set_runtime_config("app", config_key, value.strip())
+
+
+def _render_clipcloud_provider_settings(app_settings, *, tr):
+    api_key = st.text_input(
+        material_credential_label("ClipCloud API Key", tr=tr),
+        value=str(app_settings.get("clipcloud_api_key", "") or ""),
+        type="password",
+        help=tr("ClipCloud API Key Help"),
+        key="clipcloud_api_key_input",
+        on_change=save_setting_from_widget,
+        args=("app", "clipcloud_api_key", "clipcloud_api_key_input", str.strip),
+    )
+    _set_runtime_config("app", "clipcloud_api_key", api_key.strip())
+    # Resolve labels now: the format function also runs outside the script run,
+    # where translations are not available.
+    labels = {"": tr("ClipCloud Style Auto")}
+    labels.update(
+        {name: f"{name} ({width}x{height})" for name, (width, height) in clipcloud.STYLES.items()}
+    )
+    configured = str(app_settings.get("clipcloud_style", "") or "").strip()
+    if configured not in labels:
+        # Keep an unknown saved style visible instead of silently replacing it.
+        labels[configured] = configured
+        st.error(tr("Unsupported ClipCloud Style").format(style=configured))
+    style = stable_selectbox(
+        tr("ClipCloud Style"),
+        options=list(labels),
+        default_value=configured,
+        key="clipcloud_style_select",
+        format_func=labels.get,
+        help=tr("ClipCloud Style Help"),
+        on_change=save_setting_from_widget,
+        args=("app", "clipcloud_style", localized_widget_key("clipcloud_style_select"), str),
+    )
+    _set_runtime_config("app", "clipcloud_style", style)
 
 
 def _render_useapi_token_input(widget_key, app_settings, *, tr):
@@ -717,13 +767,19 @@ def render_material_provider_settings(provider, *, tr):
     elif provider == "modelflare":
         _render_modelflare_provider_settings(tr=tr)
     elif provider == "hiapi":
-        _render_hiapi_provider_settings(app_settings, tr=tr)
+        _render_video_key(app_settings, "hiapi_video_api_key", "HiAPI Video API Key", tr=tr)
+    elif provider == "hotapi":
+        _render_video_key(app_settings, "hotapi_video_api_key", "HotAPI Video API Key", tr=tr)
     elif provider == "yir":
         _render_yir_provider_settings(app_settings, tr=tr)
     elif provider == "pixelrouter":
         _render_pixelrouter_provider_settings(app_settings, tr=tr)
+    elif provider == "martllm":
+        _render_martllm_provider_settings(app_settings, tr=tr)
     elif provider == "imagineart":
         _render_imagineart_provider_settings(app_settings, tr=tr)
+    elif provider == "loopling":
+        _render_video_key(app_settings, "loopling_api_key", "loopling API Key", tr=tr)
     elif provider == "wavespeed":
         render_wavespeed_settings(tr=tr)
     elif provider == "useapi":
@@ -767,5 +823,7 @@ def render_material_provider_settings(provider, *, tr):
             ),
         )
         _set_runtime_config("app", "useapi_image_model", useapi_image_model)
+    elif provider == "clipcloud_image":
+        _render_clipcloud_provider_settings(app_settings, tr=tr)
     elif provider in {"codex_image", "openai_image"}:
         render_material_image_settings(provider, app_settings, tr=tr)
