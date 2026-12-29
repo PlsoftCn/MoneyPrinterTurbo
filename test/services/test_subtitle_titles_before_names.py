@@ -10,8 +10,8 @@ from app.services import subtitle, voice
 from app.utils import utils
 
 
-@pytest.mark.parametrize("space", ["\u00a0", "\u202f"])
-def test_nonbreaking_spaces_keep_abbreviations_with_the_following_word(space):
+@pytest.mark.parametrize("space", ["\u00a0", "\u202f", "  ", "\t", " \u00a0"])
+def test_spacing_keeps_abbreviations_with_the_following_word(space):
     for line in (
         f"Dr.{space}Lee arrived",
         f"Red vs.{space}Blue",
@@ -22,6 +22,7 @@ def test_nonbreaking_spaces_keep_abbreviations_with_the_following_word(space):
     assert utils.split_string_by_punctuations(f"In the U.S.{space}We left.") == [
         "In the U.S", "We left"
     ]
+    assert utils.split_string_by_punctuations(f"Fig.{space}\n2 examples.") == ["Fig", "2 examples"]
     assert utils.split_string_by_punctuations("Dr.\nLee arrived.") == ["Dr", "Lee arrived"]
 
 
@@ -60,7 +61,21 @@ def test_correct_merges_a_title_separated_by_a_nonbreaking_space(tmp_path):
             "Prof. Stephen Hawking wrote A Brief History of Time.",
             ["Prof. Stephen Hawking wrote A Brief History of Time"],
         ),
+        (
+            "Doç. Dr. Ayşe Yılmaz konuştu. Uzm. Dr. Ali Kaya söz aldı.",
+            ["Doç. Dr. Ayşe Yılmaz konuştu", "Uzm. Dr. Ali Kaya söz aldı"],
+        ),
+        ("Sn.\u00a0Öztürk geldi.", ["Sn.\u00a0Öztürk geldi"]),
         ("El Dr. García trabaja en Madrid.", ["El Dr. García trabaja en Madrid"]),
+        (
+            "In 1944 Gen. Patton led the army. Lt. Col. James Smith was with him.",
+            ["In 1944 Gen. Patton led the army", "Lt. Col. James Smith was with him"],
+        ),
+        (
+            "Sen. Warren met Gov. Newsom and Rep. Lee.",
+            ["Sen. Warren met Gov. Newsom and Rep. Lee"],
+        ),
+        ("Capt. Cook sailed with Sgt. Evans.", ["Capt. Cook sailed with Sgt. Evans"]),
     ],
 )
 def test_script_split_keeps_a_title_with_the_name_after_it(script, lines):
@@ -85,6 +100,8 @@ def test_script_split_keeps_a_title_with_the_name_after_it(script, lines):
             ["The delay is only 5 ms", "That is fast"],
         ),
         ("Thank you for watching, Dr.", ["Thank you for watching", "Dr"]),
+        ("Doç.\nDr. Kaya konuştu.", ["Doç", "Dr. Kaya konuştu"]),
+        ("Do one more rep. Then rest.", ["Do one more rep", "Then rest"]),
     ],
 )
 def test_script_split_still_ends_a_line_where_a_sentence_can_end(script, lines):

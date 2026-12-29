@@ -13,6 +13,7 @@ from app.providers.material.common import normalize_api_keys
 from app.providers.material.registry import MATERIAL_PROVIDER_REGISTRY
 from app.services import (
     aigei,
+    beatapi_video,
     clipcloud,
     hiapi_video,
     hotapi_video,
@@ -27,6 +28,7 @@ from app.services import (
     useapi,
     volcengine_seedance,
     imagineart_video,
+    studiorouter_video,
     yir_video,
     pixelrouter_video,
     martllm_video,
@@ -131,6 +133,8 @@ def configured_material_providers(settings, groups, codex_connected=False):
             "martllm": bool(martllm_video.get_api_key(settings)),
             "imagineart": bool(imagineart_video.get_api_key(settings)),
             "loopling": bool(loopling_video.get_api_key(settings)),
+            "studiorouter": bool(studiorouter_video.get_api_key(settings)),
+            "beatapi": bool(beatapi_video.get_api_key(settings)),
             "hiapi": bool(hiapi_video.get_api_key(settings)),
             "hotapi": bool(hotapi_video.get_api_key(settings)),
             "muapi": muapi.is_enabled(settings),

@@ -45,6 +45,12 @@ MATERIAL_PROVIDER_REGISTRY = (
     ),
     MaterialProviderSpec("loopling", "ai_video", "loopling"),
     MaterialProviderSpec(
+        "beatapi", "ai_video", "BeatAPI AI Video", label_key="BeatAPI AI Video",
+    ),
+    MaterialProviderSpec(
+        "studiorouter", "ai_video", "Studio Router AI Video", label_key="Studio Router AI Video",
+    ),
+    MaterialProviderSpec(
         "openai_image", "ai_image", "OpenAI-compatible Image API",
         label_key="OpenAI Compatible Text-to-Image",
     ),
